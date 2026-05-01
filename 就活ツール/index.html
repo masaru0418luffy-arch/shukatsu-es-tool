@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>就活 ES 生成ツール</title>
+    <style>
+      :root {
+        color-scheme: light;
+      }
+      body {
+        margin: 0;
+        padding: 24px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #f7f8fa;
+        color: #1f2937;
+      }
+      .container {
+        max-width: 980px;
+        margin: 0 auto;
+      }
+      .card {
+        background: #fff;
+        border-radius: 12px;
+        border: 1px solid #e5e7eb;
+        padding: 18px;
+        margin-bottom: 16px;
+      }
+      h1 {
+        margin: 0 0 8px 0;
+      }
+      .muted {
+        color: #6b7280;
+        font-size: 14px;
+      }
+      label {
+        display: block;
+        margin: 12px 0 6px;
+        font-weight: 600;
+      }
+      input,
+      textarea {
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid #d1d5db;
+        border-radius: 8px;
+        padding: 10px;
+        font-size: 14px;
+      }
+      textarea {
+        min-height: 120px;
+        resize: vertical;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+      button {
+        margin-top: 14px;
+        border: 0;
+        background: #ef4444;
+        color: #fff;
+        border-radius: 8px;
+        padding: 12px 18px;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.65;
+        cursor: wait;
+      }
+      pre {
+        white-space: pre-wrap;
+        border: 1px solid #e5e7eb;
+        border-radius: 8px;
+        background: #f9fafb;
+        padding: 12px;
+      }
+      .error {
+        color: #991b1b;
+        background: #fee2e2;
+        border: 1px solid #fecaca;
+        border-radius: 8px;
+        padding: 10px;
+        margin-top: 10px;
+      }
+      .ok {
+        color: #065f46;
+        background: #d1fae5;
+        border: 1px solid #a7f3d0;
+        border-radius: 8px;
+        padding: 10px;
+        margin-top: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="card">
+        <h1>📝 就活 ES 生成ツール</h1>
+        <p class="muted">Vercel公開版。会社名・強み・文字数を入力し、志望動機と自己PRを生成します。</p>
+      </div>
+
+      <div class="card">
+        <label for="company">会社名</label>
+        <input id="company" placeholder="例: 株式会社リクルート" />
+
+        <label for="officialUrl">企業公式URL（任意・推奨）</label>
+        <input id="officialUrl" placeholder="例: https://www.recruit.co.jp/" />
+
+        <label for="strengths">あなたの強み・特徴・経験</label>
+        <textarea id="strengths" placeholder="箇条書き可"></textarea>
+
+        <div class="row">
+          <div>
+            <label for="motivationChars">志望動機の目標文字数（0で出力しない）</label>
+            <input id="motivationChars" type="number" min="0" value="400" />
+          </div>
+          <div>
+            <label for="selfPrChars">自己PRの目標文字数（0で出力しない）</label>
+            <input id="selfPrChars" type="number" min="0" value="300" />
+          </div>
+        </div>
+
+        <label for="accessPassword">アクセスコード（設定時のみ）</label>
+        <input id="accessPassword" type="password" placeholder="未設定なら空欄でOK" />
+
+        <button id="runBtn">生成する</button>
+        <div id="status"></div>
+      </div>
+
+      <div class="card">
+        <h3>志望動機</h3>
+        <pre id="motivationOut"></pre>
+        <h3>自己PR</h3>
+        <pre id="selfPrOut"></pre>
+        <h3>注意点</h3>
+        <pre id="notesOut"></pre>
+        <h3>根拠データ（抜粋）</h3>
+        <pre id="researchOut"></pre>
+      </div>
+    </div>
+
+    <script>
+      const runBtn = document.getElementById("runBtn");
+      const status = document.getElementById("status");
+      const motivationOut = document.getElementById("motivationOut");
+      const selfPrOut = document.getElementById("selfPrOut");
+      const notesOut = document.getElementById("notesOut");
+      const researchOut = document.getElementById("researchOut");
+
+      const setStatus = (type, msg) => {
+        status.className = type ? type : "";
+        status.textContent = msg || "";
+      };
+
+      runBtn.addEventListener("click", async () => {
+        const company = document.getElementById("company").value.trim();
+        const officialUrl = document.getElementById("officialUrl").value.trim();
+        const strengths = document.getElementById("strengths").value.trim();
+        const motivationChars = Number(document.getElementById("motivationChars").value || 0);
+        const selfPrChars = Number(document.getElementById("selfPrChars").value || 0);
+        const accessPassword = document.getElementById("accessPassword").value.trim();
+
+        if (!company || !strengths) {
+          setStatus("error", "会社名と強み・特徴は必須です。");
+          return;
+        }
+        if (motivationChars <= 0 && selfPrChars <= 0) {
+          setStatus("error", "志望動機か自己PRのどちらかを1文字以上にしてください。");
+          return;
+        }
+
+        runBtn.disabled = true;
+        setStatus("ok", "生成中です。30〜60秒ほどかかる場合があります...");
+        motivationOut.textContent = "";
+        selfPrOut.textContent = "";
+        notesOut.textContent = "";
+        researchOut.textContent = "";
+
+        try {
+          const res = await fetch("/api/generate", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              ...(accessPassword ? { "x-app-access-password": accessPassword } : {}),
+            },
+            body: JSON.stringify({
+              company,
+              official_url: officialUrl || null,
+              strengths,
+              motivation_chars: motivationChars,
+              self_pr_chars: selfPrChars,
+            }),
+          });
+
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.message || "生成に失敗しました。");
+          }
+
+          const result = data.result || {};
+          motivationOut.textContent = result.motivation || "(なし)";
+          selfPrOut.textContent = result.self_pr || "(なし)";
+          notesOut.textContent = result.notes || "(なし)";
+          researchOut.textContent = data.research_bundle_preview || "(なし)";
+          setStatus("ok", "生成が完了しました。");
+        } catch (e) {
+          setStatus("error", e.message || "エラーが発生しました。");
+        } finally {
+          runBtn.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>
